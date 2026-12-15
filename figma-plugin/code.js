@@ -16,6 +16,11 @@ const rgb = (h) => {
 const WMAP = { '100': ['Thin'], '200': ['ExtraLight', 'Extra Light', 'Light'], '300': ['Light'], '400': ['Regular'], 'normal': ['Regular'], '500': ['Medium', 'Regular'], '600': ['SemiBold', 'Semi Bold', 'DemiBold', 'Bold'], 'bold': ['Bold'], '700': ['Bold'], '800': ['ExtraBold', 'Extra Bold', 'Black', 'Bold'], '900': ['Black', 'Heavy', 'ExtraBold', 'Bold'] };
 const FAMILY_ALIAS = { 'Wanted Sans': ['Wanted Sans', 'WantedSans'], 'Spoqa': ['Spoqa Han Sans Neo', 'Spoqa Han Sans'], 'LTSoul': ['LTSoul', 'LT Soul'], 'LTAfficher': ['LTAfficher', 'LT Afficher'] };
 
+// 자동 레이아웃 프레임 (플러그인 API에는 이런 도우미가 없어서 직접 만든다)
+function autoLayout(dir, props) {
+  const f = figma.createFrame(); f.layoutMode = dir; f.primaryAxisSizingMode = 'AUTO'; f.counterAxisSizingMode = 'AUTO';
+  for (const [k, v] of Object.entries(props || {})) f[k] = v; return f;
+}
 let FAM = null; const used = new Map(); const missing = new Set();
 async function fontsReady() {
   if (FAM) return;
@@ -37,7 +42,7 @@ function text(str, size, f, color) {
 }
 
 async function buildGuide(pg, x, y) {
-  const g = figma.createAutoLayout('VERTICAL', { name: '엑셀 가이드 · ' + pg.type, itemSpacing: 0, paddingLeft: 40, paddingRight: 40, paddingTop: 40, paddingBottom: 40 });
+  const g = autoLayout('VERTICAL', { name: '엑셀 가이드 · ' + pg.type, itemSpacing: 0, paddingLeft: 40, paddingRight: 40, paddingTop: 40, paddingBottom: 40 });
   g.fills = [{ type: 'SOLID', color: rgb('#ffffff') }]; g.cornerRadius = 16; g.x = x; g.y = y;
   const B = await fontOf('Pretendard', '700'), M = await fontOf('Pretendard', '500'), R = await fontOf('Pretendard', '400');
   g.appendChild(text('엑셀 가이드 · ' + pg.title, 40, B, '#111111'));
@@ -49,11 +54,11 @@ async function buildGuide(pg, x, y) {
     return Math.min(520, Math.max(110, Math.round(longest * 21 + 28)));
   });
   const row = (vals, head, i) => {
-    const r = figma.createAutoLayout('HORIZONTAL', { name: head ? '머리줄' : '줄 ' + (i + 1), itemSpacing: 0 });
+    const r = autoLayout('HORIZONTAL', { name: head ? '머리줄' : '줄 ' + (i + 1), itemSpacing: 0 });
     r.fills = head ? [{ type: 'SOLID', color: rgb('#f2f0fb') }] : [];
     r.strokes = [{ type: 'SOLID', color: rgb('#e5e5e5') }]; r.strokeBottomWeight = 1; r.strokeTopWeight = 0; r.strokeLeftWeight = 0; r.strokeRightWeight = 0;
     pg.guide.cols.forEach((c, j) => {
-      const cell = figma.createAutoLayout('HORIZONTAL', { name: c.h, paddingLeft: 14, paddingRight: 14, paddingTop: 14, paddingBottom: 14 }); cell.fills = []; r.appendChild(cell);
+      const cell = autoLayout('HORIZONTAL', { name: c.h, paddingLeft: 14, paddingRight: 14, paddingTop: 14, paddingBottom: 14 }); cell.fills = []; r.appendChild(cell);
       const v = head ? c.h : (vals[j] || '–');
       const t = text(v, 20, head ? B : R, head ? '#4b3aa8' : (v === '–' ? '#bbbbbb' : '#222222')); cell.appendChild(t);
       t.textAutoResize = 'HEIGHT'; t.resize(widths[j] - 28, t.height); cell.primaryAxisSizingMode = 'FIXED'; cell.resize(widths[j], cell.height);
@@ -90,6 +95,7 @@ async function build(manifest, files) {
   const images = {}; for (const [name, bytes] of Object.entries(files)) { try { images[name] = figma.createImage(bytes).hash; } catch (e) {} }
   const page = figma.createPage(); page.name = manifest.title + ' · 배너';
   await figma.setCurrentPageAsync(page);
+  try {
   let y0 = 0; const all = [];
   for (const pg of manifest.pages) {
     figma.ui.postMessage({ type: 'progress', text: pg.type + ' 만드는 중…' });
@@ -105,6 +111,7 @@ async function build(manifest, files) {
     y0 += Math.max(g.height, sec.height) + 400;
   }
   figma.viewport.scrollAndZoomIntoView(all);
+  } catch (e) { if (page.children.length === 0) { try { page.remove(); } catch (_) {} } throw e; }
   return [...missing];
 }
 
