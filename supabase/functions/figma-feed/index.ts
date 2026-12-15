@@ -18,7 +18,9 @@ Deno.serve(async (req) => {
   const { data: k } = await db.from("plugin_keys").select("email").eq("key", key).maybeSingle();
   if (!k) return json({ error: "unknown_key" }, 401);
   const { data: allowed } = await db.from("allowed_users").select("email").eq("email", k.email).maybeSingle();
-  if (!allowed) return json({ error: "not_allowed" }, 403);
+  const dom = String(k.email).split("@")[1] ?? "";
+  const { data: okDomain } = await db.from("allowed_domains").select("domain").eq("domain", dom).maybeSingle();
+  if (!allowed && !okDomain) return json({ error: "not_allowed" }, 403);
   await db.from("plugin_keys").update({ last_used: new Date().toISOString() }).eq("key", key);
 
   const url = new URL(req.url);
