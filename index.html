@@ -4842,7 +4842,8 @@ async function figExtract(o){
   const imgs=[];
   for(const L of p2.layers){ let c=L.src, x=L.x, y=L.y;
     if(L.key!=='_base'){ const t=trimCanvas(c); if(!t) continue; }
-    imgs.push({key:L.key,name:L.key==='_base'?'배경·고정 요소':L.name,x,y,w:c.width,h:c.height,canvas:c,base:L.key==='_base',opaque:!!L.bgOpaque&&L.key==='_base'}); }
+    let opq=false; if(L.key==='_base'){ try{ const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data; opq=true; for(let i=3;i<d.length;i+=16){ if(d[i]<255){ opq=false; break; } } }catch(e){ opq=false; } }
+    imgs.push({key:L.key,name:L.key==='_base'?'배경·고정 요소':L.name,x,y,w:c.width,h:c.height,canvas:c,base:L.key==='_base',opaque:opq}); }
   return {W:p2.W,H:p2.H,texts,imgs,label:moTplLabel({tpl:o.tpl,type:o.type})};
 }
 const figEsc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -5045,4 +5046,4 @@ try{ const a=document.getElementById('topActions'); if(a){ const em=window.LBM_W
 })();
 
 </script>
-<script src="platform.js?v=416b3ea6c1"></script>
+<script src="platform.js?v=1854ea7571"></script>
