@@ -1,0 +1,13 @@
+{
+  "name": "쏘울라이브 배너 가져오기",
+  "id": "soullive-banner-import",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["https://tlhyajsyrbiaautaglbw.supabase.co"],
+    "reasoning": "쏘울라이브 배너 메이커가 팀 저장소에 올린 작업물(배너 이미지·문구)을 받아 옵니다."
+  }
+}
