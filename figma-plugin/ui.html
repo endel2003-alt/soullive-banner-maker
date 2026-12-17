@@ -11,7 +11,7 @@
   li{display:flex;gap:8px;align-items:center;padding:10px 8px;border-radius:8px}li:hover{background:var(--figma-color-bg-hover,#f5f3fc)}
   li .t{flex:1;min-width:0}li .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tag{font-size:11px;border-radius:10px;padding:1px 7px;background:#efedf7;color:#4b3aa8;margin-left:4px}
-  #status{padding:6px 16px;min-height:18px}
+  #status{padding:6px 16px;min-height:18px;white-space:pre-line}
 </style>
 <header><h1>쏘울라이브 배너 가져오기</h1><div class="muted">배너 메이커에서 '피그마로 보내기'를 누른 작업물이 여기 나타나요.</div></header>
 <div id="setup" class="box" hidden>
@@ -51,7 +51,7 @@ async function pull(id,btn){
 onmessage=async e=>{ const m=e.data.pluginMessage||{};
   if(m.type==='init'){ KEY=m.key; if(KEY) load(); else show('setup'); }
   if(m.type==='progress') st(m.text);
-  if(m.type==='built'){ busy=false; st(m.missing&&m.missing.length?`완료 · 이 컴퓨터에 없는 글꼴(${m.missing.join(', ')})은 비슷한 글꼴로 바꿨어요.`:'완료했어요.'); try{ await api('?id='+m.id+'&done=1',{method:'POST'}); }catch(_){} load(); }
+  if(m.type==='built'){ busy=false; let msg=m.missing&&m.missing.length?`완료 · 이 컴퓨터에 없는 글꼴(${m.missing.join(', ')})은 비슷한 글꼴로 바꿨어요.`:'완료했어요.'; if(m.warns&&m.warns.length) msg+=`\n글자 ${m.warns.length}개는 만들지 못했어요: ${m.warns.slice(0,3).join(' / ')}`; st(msg); try{ await api('?id='+m.id+'&done=1',{method:'POST'}); }catch(_){} load(); }
   if(m.type==='error'){ busy=false; st('만들지 못했어요: '+m.text); load(); }
 };
 $('saveKey').onclick=()=>{ KEY=$('key').value.trim(); parent.postMessage({pluginMessage:{type:'saveKey',key:KEY}},'*'); load(); };

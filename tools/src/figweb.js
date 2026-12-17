@@ -28,7 +28,7 @@ async function sendToFigma(all,log,prog){
     for(const o of outs){ done++; log(`배너 나누는 중 ${done}/${total}`); prog(done/total*0.9);
       const X=await figExtract(o); cnt[o.tpl]=(cnt[o.tpl]||0)+1;
       const rowNo=Array.isArray(o.row)?cnt[o.tpl]:(data[t.id]||[]).indexOf(o.row)+1; const nm=String((o.row&&!Array.isArray(o.row)&&(o.row.file||o.row.name))||'').replace(/\*/g,'');
-      const imgs=[]; for(const im of X.imgs) imgs.push({name:im.name,x:im.x,y:im.y,w:im.w,h:im.h,base:im.base,file:await put(im.canvas,im.opaque)});
+      const imgs=[]; for(const im of X.imgs) imgs.push({name:im.name,x:im.x,y:im.y,w:im.w,h:im.h,base:im.base,bg:!!im.bg,file:await put(im.canvas,im.opaque)});
       pg.frames.push({name:`${X.label.replace(/\s*·\s*/g,'_')}_${String(rowNo).padStart(2,'0')}${nm?'_'+nm:''}`,tpl:o.tpl,line:X.label,W:X.W,H:X.H,texts:X.texts,imgs});
       await new Promise(r=>setTimeout(r,0)); }
     pages.push(pg); }

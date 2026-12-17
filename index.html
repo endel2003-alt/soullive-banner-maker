@@ -2502,6 +2502,9 @@ function typeOutputs(t){ const rows=data[t.id]; if(t.groups) return t.groupOutpu
 /* ============================================================
    7. RENDER BANNERS
    ============================================================ */
+/* 피그마로 보내기: 배경만 따로 캔버스에 받아 두기 (배경 컴포넌트용). 평소에는 그냥 ctx */
+function figBgCtx(ctx,w,h){ const FB=window.__figBg; if(!FB||!FB.on) return ()=>ctx;
+  return ()=>{ if(!FB.cv){ const c=document.createElement('canvas'); c.width=w; c.height=h; FB.cv=c; } return FB.cv.getContext('2d'); }; }
 function renderBanner(tplId,row,canvas,scale){
   RCTX={tpl:tplId,row,radj:adjRowStore(row,false),found:null,depth:0,cap:MO_CAP||null};
   try{ return renderBannerRaw(tplId,row,canvas,MO_CAP?1:scale); } finally{ RCTX=null; }
@@ -2510,9 +2513,10 @@ function renderBanner(tplId,row,canvas,scale){
 function renderBannerRaw(tplId,row,canvas,scale){
   const t=TPL[tplId]; const [w,h]=t.size; const k=scale&&scale<1?scale:1; canvas.width=Math.max(1,Math.round(w*k)); canvas.height=Math.max(1,Math.round(h*k));
   const ctx=canvas.getContext('2d'); if(k!==1){ ctx.setTransform(k,0,0,k,0,0); ctx.imageSmoothingQuality='high'; } ctx.clearRect(0,0,w,h);
-  if(brand!=='crocs' && tplImgs[tplId]) ctx.drawImage(tplImgs[tplId],0,0,w,h);
-  else if(t.gen) drawGBg(ctx,w,h);
-  else if(t.bg && !t.customBgDraw){ const b=bgOf(t.bg); if(b) ctx.drawImage(b,0,0,w,h); }
+  const bgx=figBgCtx(ctx,w,h);
+  if(brand!=='crocs' && tplImgs[tplId]) bgx().drawImage(tplImgs[tplId],0,0,w,h);
+  else if(t.gen) drawGBg(bgx(),w,h);
+  else if(t.bg && !t.customBgDraw){ const b=bgOf(t.bg); if(b) bgx().drawImage(b,0,0,w,h); }
   try{ t.render(ctx,row); }catch(err){ console.error(err); }
   return canvas;
 }
@@ -3330,7 +3334,7 @@ async function setBfImage(key,f,size){ let v=null; if(AS){ try{ const r=await AS
   if(!v) v=await fileToDataURL(f); const im=await loadImg(v); if(size&&(im.width!==size[0]||im.height!==size[1])) toast(`크기가 ${im.width}×${im.height}이에요. ${size[0]}×${size[1]}로 맞추면 위치가 정확해요.`);
   GT.bgTpl={...(GT.bgTpl||{}),['bf:'+key]:v}; tplImgs['bf:'+key]=im; saveGT(); return im; }
 function clearBfImage(key){ const n={...(GT.bgTpl||{})}; delete n['bf:'+key]; GT.bgTpl=n; delete tplImgs['bf:'+key]; saveGT(); }
-function c3bg(ctx,id,file,w,h){ const b=tplImgs['bf:'+id]||c3(file); if(b) ctx.drawImage(b,0,0,w,h); }
+function c3bg(ctx,id,file,w,h){ const b=tplImgs['bf:'+id]||c3(file); if(b) figBgCtx(ctx,w,h)().drawImage(b,0,0,w,h); }
 function c3logo(ctx,cy){ const l=c3img('logo','logo.png'); if(!l) return; const own=!!tplImgs['bf:logo']; let h=42, w=221; if(own){ w=Math.min(440,l.width*h/l.height); if(w>=440) h=440*l.height/l.width; }
   adjWrap(ctx,'logo',547.5,cy,w,h,()=>{ if(RCTX&&RCTX.found&&RCTX.curKey&&RCTX.found[RCTX.curKey]) RCTX.found[RCTX.curKey].img='logo'; ctx.drawImage(l,547.5-w/2,cy-h/2,w,h); }); }
 function c3card(ctx,x0,y0,x1,y1,r){ ctx.fillStyle='#ffffff'; rrect(ctx,x0,y0,x1-x0,y1-y0,r); ctx.fill(); }
@@ -4825,7 +4829,7 @@ const figParseFont=f=>{ const m=String(f).match(/^\s*(?:(italic|oblique)\s+)?(?:
 async function figExtract(o){
   FIG.strike=new Set(); FIG.rec=[]; FIG.pass=1; let p1; try{ p1=await moFromBanner(o,true); } finally{ FIG.pass=0; }
   const rec=FIG.rec; FIG.rec=null;
-  FIG.pass=2; let p2; try{ p2=await moFromBanner(o,true); } finally{ FIG.pass=0; }
+  FIG.pass=2; window.__figBg={on:true,cv:null}; let p2; try{ p2=await moFromBanner(o,true); } finally{ FIG.pass=0; } const bgCv=window.__figBg.cv; window.__figBg=null;
   const segs=[];
   for(const c of rec){ if(!c.fill) continue;
     const F=figParseFont(c.font), size=F.s*c.sc; const L=segs[segs.length-1];
@@ -4839,11 +4843,12 @@ async function figExtract(o){
   const nameOf=k=>{ const b=String(k).replace(/#\d+$/,''); if(k==='_base') return '고정 글자'; try{ return adjLabel(o,k); }catch(e){ return b; } };
   const texts=groups.map(g=>{ const P=[]; for(const p of g.parts){ const L=P[P.length-1]; if(L&&L.s===p.s&&L.w===p.w&&L.c===p.c&&L.fam===p.fam) L.t+=p.t; else P.push({...p}); }
     const full=P.map(p=>p.t).join('').trim(); return {key:g.key,name:nameOf(g.key),y:Math.round(g.y*10)/10,cx:Math.round((g.x0+g.x1)/2*10)/10,parts:P,strike:FIG.strike.has(full)||P.some(p=>FIG.strike.has(p.t.trim())),op:g.op}; });
-  const imgs=[];
+  const imgs=[]; const isOpq=c=>{ try{ const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data; for(let i=3;i<d.length;i+=16){ if(d[i]<255) return false; } return true; }catch(e){ return false; } };
+  if(bgCv) imgs.push({key:'_bg',name:'배경',x:0,y:0,w:bgCv.width,h:bgCv.height,canvas:bgCv,base:true,bg:true,opaque:isOpq(bgCv)});
   for(const L of p2.layers){ let c=L.src, x=L.x, y=L.y;
-    if(L.key!=='_base'){ const t=trimCanvas(c); if(!t) continue; }
-    let opq=false; if(L.key==='_base'){ try{ const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data; opq=true; for(let i=3;i<d.length;i+=16){ if(d[i]<255){ opq=false; break; } } }catch(e){ opq=false; } }
-    imgs.push({key:L.key,name:L.key==='_base'?'배경·고정 요소':L.name,x,y,w:c.width,h:c.height,canvas:c,base:L.key==='_base',opaque:opq}); }
+    if(L.key!=='_base'||bgCv){ const t=trimCanvas(c); if(!t) continue; if(L.key==='_base'){ c=t.c; x=t.x; y=t.y; } }
+    const opq=L.key==='_base'&&!bgCv?isOpq(c):false;
+    imgs.push({key:L.key,name:L.key==='_base'?(bgCv?'고정 요소':'배경·고정 요소'):L.name,x,y,w:c.width,h:c.height,canvas:c,base:L.key==='_base',opaque:opq}); }
   return {W:p2.W,H:p2.H,texts,imgs,label:moTplLabel({tpl:o.tpl,type:o.type})};
 }
 const figEsc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -4985,7 +4990,7 @@ async function sendToFigma(all,log,prog){
     for(const o of outs){ done++; log(`배너 나누는 중 ${done}/${total}`); prog(done/total*0.9);
       const X=await figExtract(o); cnt[o.tpl]=(cnt[o.tpl]||0)+1;
       const rowNo=Array.isArray(o.row)?cnt[o.tpl]:(data[t.id]||[]).indexOf(o.row)+1; const nm=String((o.row&&!Array.isArray(o.row)&&(o.row.file||o.row.name))||'').replace(/\*/g,'');
-      const imgs=[]; for(const im of X.imgs) imgs.push({name:im.name,x:im.x,y:im.y,w:im.w,h:im.h,base:im.base,file:await put(im.canvas,im.opaque)});
+      const imgs=[]; for(const im of X.imgs) imgs.push({name:im.name,x:im.x,y:im.y,w:im.w,h:im.h,base:im.base,bg:!!im.bg,file:await put(im.canvas,im.opaque)});
       pg.frames.push({name:`${X.label.replace(/\s*·\s*/g,'_')}_${String(rowNo).padStart(2,'0')}${nm?'_'+nm:''}`,tpl:o.tpl,line:X.label,W:X.W,H:X.H,texts:X.texts,imgs});
       await new Promise(r=>setTimeout(r,0)); }
     pages.push(pg); }
@@ -5046,4 +5051,4 @@ try{ const a=document.getElementById('topActions'); if(a){ const em=window.LBM_W
 })();
 
 </script>
-<script src="platform.js?v=1854ea7571"></script>
+<script src="platform.js?v=1fd29e3b64"></script>

@@ -1,5 +1,5 @@
 /* 비공개 저장소의 폰트·테마·업로드 이미지를 로그인 토큰으로 받아 오는 서비스 워커 */
-const VER='lbm-files-1854ea7571';
+const VER='lbm-files-1fd29e3b64';
 let TOKEN=null, SUPA=null, KEY=null; const waiters=[];
 self.addEventListener('install',e=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));

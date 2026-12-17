@@ -69,29 +69,44 @@ async function buildGuide(pg, x, y) {
   return g;
 }
 
-async function buildFrame(fr, parent, x, y, images) {
+const imgFill = (hash) => hash ? [{ type: 'IMAGE', imageHash: hash, scaleMode: 'FILL' }] : [{ type: 'SOLID', color: rgb('#d9d9d9') }];
+const bgKey = (im) => im.file + '|' + im.w + 'x' + im.h;
+const warns = [];
+
+// 배경 원본(컴포넌트): 같은 배경을 쓰는 배너는 모두 이 원본의 인스턴스 → 원본의 이미지만 바꾸면 전부 바뀜
+function makeBgComp(im, line, images) {
+  const c = figma.createComponent(); c.name = '배경 원본 · ' + line; c.resize(Math.max(1, im.w), Math.max(1, im.h)); c.fills = []; c.clipsContent = true;
+  c.description = '이 안의 "배경 이미지" Fill을 바꾸면 이 배경을 쓰는 배너가 모두 바뀌어요.';
+  const r = figma.createRectangle(); r.name = '배경 이미지'; r.resize(c.width, c.height); c.appendChild(r); r.x = 0; r.y = 0; r.fills = imgFill(images[im.file]);
+  return c;
+}
+
+async function buildFrame(fr, parent, x, y, images, comps) {
   const f = figma.createFrame(); f.name = fr.name; f.resize(fr.W, fr.H); f.clipsContent = true; f.fills = []; parent.appendChild(f); f.x = x; f.y = y;
   for (const im of fr.imgs) {
+    const comp = im.bg && comps.get(bgKey(im));
+    if (comp) { const inst = comp.createInstance(); inst.name = '배경'; f.appendChild(inst); inst.x = im.x; inst.y = im.y; inst.locked = true; continue; }
     const r = figma.createRectangle(); r.name = im.name; r.resize(Math.max(1, im.w), Math.max(1, im.h)); f.appendChild(r); r.x = im.x; r.y = im.y;
-    const hash = images[im.file];
-    r.fills = hash ? [{ type: 'IMAGE', imageHash: hash, scaleMode: 'FILL' }] : [{ type: 'SOLID', color: rgb('#d9d9d9') }];
+    r.fills = imgFill(images[im.file]);
     if (im.base) r.locked = true;
   }
   for (const tx of fr.texts) {
-    const t = figma.createText(); t.name = tx.name;
-    const f0 = await fontOf(tx.parts[0].fam, tx.parts[0].w); t.fontName = f0; t.characters = tx.parts.map((p) => p.t).join('');
-    let pos = 0, maxS = 0;
-    for (const p of tx.parts) { const e = pos + p.t.length; if (e > pos) { t.setRangeFontName(pos, e, await fontOf(p.fam, p.w)); t.setRangeFontSize(pos, e, p.s); t.setRangeFills(pos, e, [{ type: 'SOLID', color: rgb(p.c) }]); } maxS = Math.max(maxS, p.s); pos = e; }
-    if (tx.strike) t.textDecoration = 'STRIKETHROUGH';
-    if (tx.op != null && tx.op < 1) t.opacity = tx.op;
-    t.textAutoResize = 'WIDTH_AND_HEIGHT'; t.textAlignHorizontal = 'CENTER'; f.appendChild(t);
-    const asc = (t.height / maxS) * 0.8; t.x = Math.round(tx.cx - t.width / 2); t.y = Math.round(tx.y - asc * maxS);
+    const t = figma.createText(); f.appendChild(t); t.name = tx.name;
+    try {
+      const f0 = await fontOf(tx.parts[0].fam, tx.parts[0].w); t.fontName = f0; t.characters = tx.parts.map((p) => p.t).join('');
+      let pos = 0, maxS = 0;
+      for (const p of tx.parts) { const e = pos + p.t.length; if (e > pos) { t.setRangeFontName(pos, e, await fontOf(p.fam, p.w)); t.setRangeFontSize(pos, e, p.s); t.setRangeFills(pos, e, [{ type: 'SOLID', color: rgb(p.c) }]); } maxS = Math.max(maxS, p.s); pos = e; }
+      if (tx.strike) t.textDecoration = 'STRIKETHROUGH';
+      if (tx.op != null && tx.op < 1) t.opacity = tx.op;
+      t.textAutoResize = 'WIDTH_AND_HEIGHT'; t.textAlignHorizontal = 'CENTER';
+      const asc = (t.height / maxS) * 0.8; t.x = Math.round(tx.cx - t.width / 2); t.y = Math.round(tx.y - asc * maxS);
+    } catch (e) { try { t.remove(); } catch (_) {} warns.push(`${fr.name} · ${tx.name}: ${e && e.message || e}`); }
   }
   return f;
 }
 
 async function build(manifest, files) {
-  await fontsReady(); missing.clear();
+  await fontsReady(); missing.clear(); warns.length = 0;
   const images = {}; for (const [name, bytes] of Object.entries(files)) { try { images[name] = figma.createImage(bytes).hash; } catch (e) {} }
   const page = figma.createPage(); page.name = manifest.title + ' · 배너';
   await figma.setCurrentPageAsync(page);
@@ -102,25 +117,36 @@ async function build(manifest, files) {
     const g = await buildGuide(pg, 0, y0); all.push(g);
     const GAP = 120; const sec = figma.createSection(); sec.name = `${pg.type} · 배너 ${pg.frames.length}장`; sec.x = g.width + 240; sec.y = y0;
     const lines = new Map(); let lineY = GAP, maxW = 0;
+    // 1) 배경 원본 줄: 섹션 맨 위
+    const comps = new Map(); const bgs = [];
+    for (const fr of pg.frames) for (const im of fr.imgs) if (im.bg && !comps.has(bgKey(im))) { comps.set(bgKey(im), null); bgs.push({ im, line: fr.line || fr.tpl }); }
+    if (bgs.length) {
+      const note = text('배경 원본 · 여기서 "배경 이미지"의 Fill을 바꾸면 아래 배너의 배경이 모두 바뀌어요', 28, await fontOf('Pretendard', '700'), '#5b3fd6');
+      note.name = '배경 원본 안내'; sec.appendChild(note); note.x = GAP; note.y = GAP;
+      let cx = GAP, rowH = 0; const cy = GAP + note.height + 24;
+      for (const { im, line } of bgs) { const c = makeBgComp(im, line, images); sec.appendChild(c); c.x = cx; c.y = cy; comps.set(bgKey(im), c); cx += c.width + GAP; rowH = Math.max(rowH, c.height); }
+      maxW = Math.max(maxW, cx, GAP + note.width + GAP); lineY = cy + rowH + GAP * 2;
+    }
+    // 2) 배너
     for (const fr of pg.frames) {
       let L = lines.get(fr.tpl); if (!L) { L = { y: lineY, col: 0 }; lines.set(fr.tpl, L); lineY += fr.H + GAP; }
       const x = GAP + L.col * (fr.W + GAP); L.col++;
-      await buildFrame(fr, sec, x, L.y, images); maxW = Math.max(maxW, x + fr.W + GAP);
+      await buildFrame(fr, sec, x, L.y, images, comps); maxW = Math.max(maxW, x + fr.W + GAP);
     }
     sec.resizeWithoutConstraints(Math.max(maxW, 400), Math.max(lineY, 400)); all.push(sec);
     y0 += Math.max(g.height, sec.height) + 400;
   }
   figma.viewport.scrollAndZoomIntoView(all);
   } catch (e) { if (page.children.length === 0) { try { page.remove(); } catch (_) {} } throw e; }
-  return [...missing];
+  return { missing: [...missing], warns: [...warns] };
 }
 
 figma.ui.onmessage = async (msg) => {
   if (msg.type === 'saveKey') { await figma.clientStorage.setAsync('pluginKey', msg.key || ''); return; }
   if (msg.type === 'build') {
     try {
-      const miss = await build(msg.manifest, msg.files);
-      figma.ui.postMessage({ type: 'built', id: msg.manifest.id, missing: miss });
+      const res = await build(msg.manifest, msg.files);
+      figma.ui.postMessage({ type: 'built', id: msg.manifest.id, missing: res.missing, warns: res.warns });
       figma.notify(`배너 ${msg.manifest.pages.reduce((a, p) => a + p.frames.length, 0)}장을 만들었어요`);
     } catch (e) { figma.ui.postMessage({ type: 'error', text: String(e && e.message || e) }); }
   }
